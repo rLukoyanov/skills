@@ -23,6 +23,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server");
   const Timeline = ctx.GetService("Timeline");
   const Sessions = ctx.GetService("Sessions");
+  const Workspace = ctx.GetService("Workspace");
 
   const changed = ctx.CreateSignal();
 
@@ -236,6 +237,12 @@ module.exports = plugin.defineWindow((ctx) => {
     ]);
   }
 
+  function openInCode(sessionId, path) {
+    try {
+      Workspace.OpenFile(sessionId, path, { preview: false });
+    } catch {}
+  }
+
   function renderEntry(view, props) {
     const key = entryKey(props.sessionId, props.messageId);
     const entry = cache.get(key);
@@ -306,20 +313,32 @@ module.exports = plugin.defineWindow((ctx) => {
         ];
       }
       rows.push(
-        ui.collapsible(
-          {
-            key: `${key}:${fKey}`,
-            w: "full",
-            title: f.file,
-            badge: `+${f.additions || 0} −${f.deletions || 0}`,
+        ui.row({ key: `${key}:${fKey}:row`, w: "full", align: "start", gap: 4 }, [
+          ui.box({ key: `${key}:${fKey}:main`, grow: 1, shrink: true, minW: 0 }, [
+            ui.collapsible(
+              {
+                key: `${key}:${fKey}`,
+                w: "full",
+                title: f.file,
+                badge: `+${f.additions || 0} −${f.deletions || 0}`,
+                size: "small",
+                arrow: "after-title",
+                ghost: true,
+                open: isOpen,
+                onToggle: toggle,
+              },
+              children,
+            ),
+          ]),
+          ui.button({
+            key: `${key}:${fKey}:open`,
+            text: "Открыть",
             size: "small",
-            arrow: "after-title",
-            ghost: true,
-            open: isOpen,
-            onToggle: toggle,
-          },
-          children,
-        ),
+            mt: 4,
+            help: "Открыть файл в OpenCode",
+            onPress: view.Handler(() => openInCode(props.sessionId, f.file)),
+          }),
+        ]),
       );
     }
     if (rows.length === 0) return null;

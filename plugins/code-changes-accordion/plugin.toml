@@ -1,6 +1,6 @@
 id = "code-changes-accordion"
 name = "Code Changes Accordion"
-version = "0.3.0"
+version = "0.4.0"
 contract = "1.22"
 entry = "init.js"
 description = "Shows each assistant turn's code changes as collapsible diff accordions in the session timeline"
