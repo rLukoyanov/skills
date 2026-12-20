@@ -62,7 +62,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const messages = fileList(res.json);
     const idx = messages.findIndex((m) => m && m.id === mid);
     if (idx === -1) return [];
-    const files = [];
+    const merged = new Map();
     for (let i = 0; i <= idx; i++) {
       const m = messages[i];
       if (!m || m.type !== "assistant" || !Array.isArray(m.content)) continue;
@@ -71,13 +71,26 @@ module.exports = plugin.defineWindow((ctx) => {
         const list = part.state.metadata && part.state.metadata.files;
         if (!Array.isArray(list)) continue;
         for (const f of list) {
-          if (f && typeof f.file === "string" && typeof f.patch === "string" && f.patch.trim() !== "") {
-            files.push(f);
+          if (!f || typeof f.file !== "string" || typeof f.patch !== "string" || f.patch.trim() === "") continue;
+          const prev = merged.get(f.file);
+          if (prev) {
+            merged.set(f.file, {
+              ...f,
+              patch: `${prev.patch}\n${f.patch}`,
+              additions:
+                (typeof prev.additions === "number" ? prev.additions : 0) +
+                (typeof f.additions === "number" ? f.additions : 0),
+              deletions:
+                (typeof prev.deletions === "number" ? prev.deletions : 0) +
+                (typeof f.deletions === "number" ? f.deletions : 0),
+            });
+          } else {
+            merged.set(f.file, f);
           }
         }
       }
     }
-    return files;
+    return Array.from(merged.values());
   }
 
   function startFetch(sid, mid, userId, entry) {
