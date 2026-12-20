@@ -1,16 +1,16 @@
 // Code Changes Accordion — an OpenCode Desktop GUI plugin.
-// Adds a stack of collapsible diff accordions under every completed assistant turn:
-// one accordion per changed file, opened inline with ui.diffView.
-// Data comes from GET /api/session/:id/diff?from=<user message id> (the turn's git patch).
+// Adds collapsible per-file diff accordions under each completed assistant turn.
+// Diffs are rendered as plain monospaced text lines (no native ui.diffView), which
+// avoids the rune-kit-core diff-viewer panic (index_out_of_bounds) seen with custom diffs.
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 
 const MAX_CACHED = 24;
 const MAX_SYNCED_TURNS = 40;
+const MAX_DIFF_LINES = 400;
 
 module.exports = plugin.defineWindow((ctx) => {
-  const Diff = ctx.GetService("Diff");
   const Server = ctx.GetService("Server");
   const Timeline = ctx.GetService("Timeline");
   const Sessions = ctx.GetService("Sessions");
@@ -20,30 +20,16 @@ module.exports = plugin.defineWindow((ctx) => {
   // key = `${sessionId}:${assistantMessageId}`
   const cache = new Map();
   const order = [];
-  const openFiles = new Map(); // key -> Set<filePath>
+  const openFiles = new Map(); // key -> Set<fileKey>
 
   function entryKey(sid, mid) {
     return `${sid}:${mid}`;
   }
 
-  function closeEntry(entry) {
-    if (!entry || !entry.docs) return;
-    for (const doc of entry.docs) {
-      try {
-        doc.Close();
-      } catch {}
-    }
-    entry.docs = [];
-  }
-
   function prune() {
     while (order.length > MAX_CACHED) {
       const key = order.shift();
-      const entry = cache.get(key);
-      if (entry) {
-        closeEntry(entry);
-        cache.delete(key);
-      }
+      cache.delete(key);
       openFiles.delete(key);
     }
   }
@@ -52,6 +38,45 @@ module.exports = plugin.defineWindow((ctx) => {
     if (Array.isArray(body)) return body;
     if (body && Array.isArray(body.data)) return body.data;
     return [];
+  }
+
+  function parsePatch(patch) {
+    const lines = [];
+    let total = 0;
+    for (const raw of String(patch || "").split("\n")) {
+      if (
+        !raw ||
+        raw.startsWith("diff --git ") ||
+        raw.startsWith("index ") ||
+        raw.startsWith("new file") ||
+        raw.startsWith("deleted file") ||
+        raw.startsWith("similarity ") ||
+        raw.startsWith("rename ") ||
+        raw.startsWith("Index: ") ||
+        raw.startsWith("===") ||
+        raw.startsWith("--- ") ||
+        raw.startsWith("+++ ") ||
+        raw.startsWith("\\ No newline")
+      ) {
+        continue;
+      }
+      total++;
+      if (lines.length >= MAX_DIFF_LINES) continue;
+      const ch = raw[0];
+      const kind = ch === "+" ? "add" : ch === "-" ? "del" : raw.startsWith("@@") ? "hunk" : "ctx";
+      lines.push({ text: raw, kind });
+    }
+    return { lines, truncated: total > MAX_DIFF_LINES };
+  }
+
+  function countPatch(patch) {
+    let additions = 0;
+    let deletions = 0;
+    for (const line of String(patch || "").split("\n")) {
+      if (line.startsWith("+") && !line.startsWith("+++")) additions++;
+      else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
+    }
+    return { additions, deletions };
   }
 
   // Fallback for sessions outside a git worktree: collect file patches recorded
@@ -93,6 +118,18 @@ module.exports = plugin.defineWindow((ctx) => {
     return Array.from(merged.values());
   }
 
+  function normalizeFile(f) {
+    const parsed = parsePatch(f.patch);
+    const counts = countPatch(f.patch);
+    return {
+      file: f.file,
+      additions: typeof f.additions === "number" ? f.additions : counts.additions,
+      deletions: typeof f.deletions === "number" ? f.deletions : counts.deletions,
+      lines: parsed.lines,
+      truncated: parsed.truncated,
+    };
+  }
+
   function startFetch(sid, mid, userId, entry) {
     if (!Server.IsLive()) {
       entry.status = "offline";
@@ -100,14 +137,14 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     task.spawn(async () => {
       try {
+        let files = [];
         const path = `/api/session/${Server.EncodeUri(sid)}/diff?from=${Server.EncodeUri(userId)}`;
         const res = await Server.RequestAsync("GET", path);
-        if (!res || !res.ok) {
-          throw new Error((res && (res.error || res.statusText)) || "request failed");
+        if (res && res.ok) {
+          files = fileList(res.json).filter(
+            (f) => f && typeof f.file === "string" && typeof f.patch === "string" && f.patch.trim() !== "",
+          );
         }
-        let files = fileList(res.json).filter(
-          (f) => f && typeof f.file === "string" && typeof f.patch === "string" && f.patch.trim() !== "",
-        );
         if (files.length === 0) {
           files = await toolFiles(sid, mid);
         }
@@ -116,21 +153,7 @@ module.exports = plugin.defineWindow((ctx) => {
           changed.Fire();
           return;
         }
-        const docs = [];
-        const shown = [];
-        for (const f of files) {
-          try {
-            docs.push(Diff.FromPatch(f.patch));
-            shown.push(f);
-          } catch {}
-        }
-        if (docs.length === 0) {
-          entry.status = "empty";
-          changed.Fire();
-          return;
-        }
-        entry.files = shown;
-        entry.docs = docs;
+        entry.files = files.map(normalizeFile);
         entry.status = "ready";
       } catch (e) {
         entry.status = "error";
@@ -143,7 +166,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function ensure(sid, mid, userId) {
     const key = entryKey(sid, mid);
     if (cache.has(key)) return;
-    const entry = { status: "loading", files: [], docs: [], error: null };
+    const entry = { status: "loading", files: [], error: null };
     cache.set(key, entry);
     order.push(key);
     prune();
@@ -178,7 +201,6 @@ module.exports = plugin.defineWindow((ctx) => {
     for (const job of jobs.slice(-MAX_SYNCED_TURNS)) ensure(job[0], job[1], job[2]);
   }
 
-  // Re-sync when the transcript changes, the session changes, or the server comes back.
   try {
     Timeline.Changed.Connect(() => sync());
   } catch {}
@@ -187,9 +209,9 @@ module.exports = plugin.defineWindow((ctx) => {
   } catch {}
   try {
     Server.Connected.Connect(() => {
-      for (const [key, entry] of cache) {
+      for (const key of Array.from(cache.keys())) {
+        const entry = cache.get(key);
         if (entry.status === "error" || entry.status === "offline") {
-          closeEntry(entry);
           cache.delete(key);
           const i = order.indexOf(key);
           if (i !== -1) order.splice(i, 1);
@@ -209,9 +231,11 @@ module.exports = plugin.defineWindow((ctx) => {
     return "файлов";
   }
 
-  function diffHeight(patch) {
-    const lines = patch ? patch.split("\n").length : 0;
-    return Math.max(120, Math.min(440, lines * 17 + 24));
+  function lineColor(kind) {
+    if (kind === "add") return "status-success";
+    if (kind === "del") return "status-danger";
+    if (kind === "hunk") return "text-weak";
+    return undefined;
   }
 
   function renderEntry(view, props) {
@@ -222,8 +246,8 @@ module.exports = plugin.defineWindow((ctx) => {
     let added = 0;
     let removed = 0;
     for (const f of entry.files) {
-      added += typeof f.additions === "number" ? f.additions : 0;
-      removed += typeof f.deletions === "number" ? f.deletions : 0;
+      added += f.additions || 0;
+      removed += f.deletions || 0;
     }
 
     let open = openFiles.get(key);
@@ -235,8 +259,6 @@ module.exports = plugin.defineWindow((ctx) => {
     const rows = [];
     for (let i = 0; i < entry.files.length; i++) {
       const f = entry.files[i];
-      const doc = entry.docs[i];
-      if (!doc) continue;
       const fileKey = `${i}:${f.file}`;
       const isOpen = open.has(fileKey);
       const toggle = view.Handler((ev) => {
@@ -246,20 +268,40 @@ module.exports = plugin.defineWindow((ctx) => {
         openFiles.set(key, open);
         changed.Fire();
       });
-      const children = isOpen
-        ? [
-            ui.col({ w: "full", h: diffHeight(f.patch), mt: 2 }, [
-              ui.diffView({ diff: doc, mode: "unified", expand: false, w: "full" }),
-            ]),
-          ]
-        : [];
+      let children = [];
+      if (isOpen) {
+        const lineNodes = f.lines.map((line, index) => {
+          const color = lineColor(line.kind);
+          const textProps = {
+            key: `${fileKey}:line:${index}`,
+            size: 12,
+            lineHeight: 16,
+            mono: true,
+            wrap: true,
+            selectable: true,
+          };
+          if (color) textProps.color = color;
+          return ui.text(line.text, textProps);
+        });
+        if (f.truncated) {
+          lineNodes.push(
+            ui.text(`… показаны первые ${MAX_DIFF_LINES} строк изменения`, {
+              key: `${fileKey}:truncated`,
+              size: 11,
+              color: "text-weak",
+              mt: 4,
+            }),
+          );
+        }
+        children = [ui.col({ w: "full", gap: 0, mt: 2, pl: 8, pr: 8 }, lineNodes)];
+      }
       rows.push(
         ui.collapsible(
           {
             key: `${key}:${fileKey}`,
             w: "full",
             title: f.file,
-            badge: `+${typeof f.additions === "number" ? f.additions : 0} −${typeof f.deletions === "number" ? f.deletions : 0}`,
+            badge: `+${f.additions || 0} −${f.deletions || 0}`,
             size: "small",
             arrow: "after-title",
             open: isOpen,
