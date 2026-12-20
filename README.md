@@ -20,6 +20,41 @@
 | [`skill-creator`](.claude/skills/skill-creator/SKILL.md) | Создание, улучшение и бенчмаркинг Agent Skills. |
 | [`vercel-react-best-practices`](.claude/skills/vercel-react-best-practices/SKILL.md) | Правила Vercel по производительности React/Next.js: 70 правил по категориям (рендеринг, бандл, данные, кэш). |
 | [`web-design-guidelines`](.claude/skills/web-design-guidelines/SKILL.md) | Ревью UI-кода на соответствие Web Interface Guidelines: доступность, UX, дизайн. |
+| [`agent-team`](.claude/skills/agent-team/SKILL.md) | Команда агентов: архитектор → согласование с пользователем → реализатор → ревьюер → тестировщик. Запускается командой `/team`. |
+
+## Команда агентов (`/team`)
+
+Небольшая команда специализированных субагентов для задач, которые больше мелкой правки:
+
+| Агент | Роль | Права |
+| --- | --- | --- |
+| `team-architect` | Изучает код и предлагает архитектуру, план по файлам, тесты и риски | read-only (`edit` запрещён) |
+| `team-implementer` | Пишет код и тесты по утверждённому плану | может редактировать файлы |
+| `team-reviewer` | Ревьюит дифф: баги, регрессии, скоуп, качество тестов | read-only (`edit` запрещён) |
+| `team-tester` | Запускает тесты, линтеры, тайпчек и сборку | read-only (`edit` запрещён) |
+
+Процесс: `/team <задача>` → архитектор строит план → **обязательная остановка на согласование с тобой** → реализатор пишет код и тесты → ревьюер и тестировщик проверяют → цикл исправлений (до 3 раундов) → итоговый отчёт.
+
+Файлы в репозитории:
+
+```text
+.claude/skills/agent-team/SKILL.md   # процесс оркестрации (кросс-харнесс)
+.opencode/commands/team.md           # команда /team
+.opencode/agents/team-architect.md
+.opencode/agents/team-implementer.md
+.opencode/agents/team-reviewer.md
+.opencode/agents/team-tester.md
+```
+
+Чтобы команда была доступна в OpenCode в любом проекте, слинкуй файлы в глобальный конфиг:
+
+```bash
+mkdir -p ~/.config/opencode/commands ~/.config/opencode/agents
+ln -sf "$(pwd)/.opencode/commands/team.md" ~/.config/opencode/commands/team.md
+for f in .opencode/agents/team-*.md; do
+  ln -sf "$(pwd)/$f" ~/.config/opencode/agents/"$(basename "$f")"
+done
+```
 
 ## Структура
 
