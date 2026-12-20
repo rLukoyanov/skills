@@ -231,11 +231,28 @@ module.exports = plugin.defineWindow((ctx) => {
     return "файлов";
   }
 
-  function lineColor(kind) {
-    if (kind === "add") return "status-success";
-    if (kind === "del") return "status-danger";
-    if (kind === "hunk") return "text-weak";
-    return undefined;
+  function diffLineNode(line, fileKey, index) {
+    const key = `${fileKey}:line:${index}`;
+    if (line.kind === "hunk") {
+      return ui.row({ key, w: "full", align: "center", px: 8, py: 2, mt: index > 0 ? 4 : 0 }, [
+        ui.text(line.text, { size: 11, color: "text-faint", mono: true, wrap: true, selectable: true }),
+      ]);
+    }
+    const isAdd = line.kind === "add";
+    const isDel = line.kind === "del";
+    const rowProps = { key, w: "full", align: "start", px: 8, py: 1 };
+    if (isAdd) rowProps.fill = "status-success-bg";
+    else if (isDel) rowProps.fill = "status-danger-bg";
+    return ui.row(rowProps, [
+      ui.text(line.text, {
+        size: 12,
+        lineHeight: 17,
+        mono: true,
+        wrap: true,
+        selectable: true,
+        color: isAdd ? "status-success" : isDel ? "status-danger" : "text-base",
+      }),
+    ]);
   }
 
   function renderEntry(view, props) {
@@ -270,30 +287,34 @@ module.exports = plugin.defineWindow((ctx) => {
       });
       let children = [];
       if (isOpen) {
-        const lineNodes = f.lines.map((line, index) => {
-          const color = lineColor(line.kind);
-          const textProps = {
-            key: `${fileKey}:line:${index}`,
-            size: 12,
-            lineHeight: 16,
-            mono: true,
-            wrap: true,
-            selectable: true,
-          };
-          if (color) textProps.color = color;
-          return ui.text(line.text, textProps);
-        });
+        const lineNodes = f.lines.map((line, index) => diffLineNode(line, fileKey, index));
         if (f.truncated) {
           lineNodes.push(
-            ui.text(`… показаны первые ${MAX_DIFF_LINES} строк изменения`, {
-              key: `${fileKey}:truncated`,
-              size: 11,
-              color: "text-weak",
-              mt: 4,
-            }),
+            ui.row({ key: `${fileKey}:truncated`, w: "full", px: 8, py: 4 }, [
+              ui.text(`… показаны первые ${MAX_DIFF_LINES} строк изменения`, {
+                size: 11,
+                color: "text-weak",
+              }),
+            ]),
           );
         }
-        children = [ui.col({ w: "full", gap: 0, mt: 2, pl: 8, pr: 8 }, lineNodes)];
+        children = [
+          ui.col(
+            {
+              w: "full",
+              gap: 0,
+              mt: 2,
+              mb: 4,
+              py: 4,
+              fill: "bg-base",
+              border: "border-weak",
+              borderWidth: 1,
+              radius: 6,
+              clip: true,
+            },
+            lineNodes,
+          ),
+        ];
       }
       rows.push(
         ui.collapsible(
@@ -304,6 +325,7 @@ module.exports = plugin.defineWindow((ctx) => {
             badge: `+${f.additions || 0} −${f.deletions || 0}`,
             size: "small",
             arrow: "after-title",
+            ghost: true,
             open: isOpen,
             onToggle: toggle,
           },
@@ -313,14 +335,36 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     if (rows.length === 0) return null;
 
-    return ui.col({ w: "full", gap: 3 }, [
-      ui.text(`Изменения кода · ${entry.files.length} ${filesWord(entry.files.length)} · +${added} −${removed}`, {
-        size: 12,
-        color: "text-weak",
-        mt: 4,
-      }),
-      ...rows,
-    ]);
+    return ui.col(
+      {
+        w: "full",
+        mt: 8,
+        px: 8,
+        py: 6,
+        gap: 2,
+        fill: "surface-1",
+        border: "border-weak",
+        borderWidth: 1,
+        radius: 10,
+      },
+      [
+        ui.row({ w: "full", align: "center", justify: "between", px: 2, pb: 4 }, [
+          ui.row({ align: "center", gap: 6 }, [
+            ui.text("±", { size: 14, weight: "bold", color: "text-muted", mono: true }),
+            ui.text("Изменения кода", { size: 12, weight: "medium", color: "text-strong" }),
+            ui.text(`${entry.files.length} ${filesWord(entry.files.length)}`, {
+              size: 11,
+              color: "text-weak",
+            }),
+          ]),
+          ui.row({ align: "center", gap: 6 }, [
+            ui.text(`+${added}`, { size: 11, weight: "medium", color: "status-success", mono: true }),
+            ui.text(`−${removed}`, { size: 11, weight: "medium", color: "status-danger", mono: true }),
+          ]),
+        ]),
+        ...rows,
+      ],
+    );
   }
 
   ctx.AddSlot({
