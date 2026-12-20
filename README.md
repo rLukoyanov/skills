@@ -18,7 +18,7 @@
 | [`claude-api`](.claude/skills/claude-api/SKILL.md) | Справочник по Claude API / Anthropic SDK: модели, цены, streaming, tools, MCP, кэширование, Managed Agents, миграции. |
 | [`mcp-builder`](.claude/skills/mcp-builder/SKILL.md) | Создание MCP-серверов для интеграции LLM с внешними API и сервисами. |
 | [`skill-creator`](.claude/skills/skill-creator/SKILL.md) | Создание, улучшение и бенчмаркинг Agent Skills. |
-| [`vercel-react-best-practices`](.claude/skills/react-best-practices/SKILL.md) | Правила Vercel по производительности React/Next.js: 70 правил по категориям (рендеринг, бандл, данные, кэш). |
+| [`vercel-react-best-practices`](.claude/skills/vercel-react-best-practices/SKILL.md) | Правила Vercel по производительности React/Next.js: 70 правил по категориям (рендеринг, бандл, данные, кэш). |
 | [`web-design-guidelines`](.claude/skills/web-design-guidelines/SKILL.md) | Ревью UI-кода на соответствие Web Interface Guidelines: доступность, UX, дизайн. |
 
 ## Структура
@@ -83,7 +83,7 @@ ln -s "$(pwd)/.claude/skills/rust-workspace" ~/.claude/skills/rust-workspace
 ## Сторонние скиллы
 
 - `frontend-design`, `webapp-testing`, `claude-api`, `mcp-builder`, `skill-creator` — из репозитория [anthropics/skills](https://github.com/anthropics/skills), лицензия Apache 2.0 (файлы `LICENSE.txt` сохранены в директориях скиллов).
-- `vercel-react-best-practices` (директория `.claude/skills/react-best-practices`), `web-design-guidelines` — из репозитория [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills), лицензия MIT.
+- `vercel-react-best-practices` (директория переименована из `react-best-practices`, чтобы ID в OpenCode совпадал с `name`), `web-design-guidelines` — из репозитория [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills), лицензия MIT.
 
 ## Лицензия
 

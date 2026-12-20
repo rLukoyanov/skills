@@ -6,6 +6,8 @@ license: Complete terms in LICENSE.txt
 
 # MCP Server Development Guide
 
+> **OpenCode note:** use the built-in `webfetch` and `websearch` tools wherever this guide mentions WebFetch or web search, and `bash` for shell commands.
+
 ## Overview
 
 Create MCP (Model Context Protocol) servers that enable LLMs to interact with external services through well-designed tools. The quality of an MCP server is measured by how well it enables LLMs to accomplish real-world tasks.

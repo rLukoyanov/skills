@@ -5,6 +5,8 @@ description: Create new skills, modify and improve existing skills, and measure 
 
 # Skill Creator
 
+> **OpenCode note:** when this skill says "subagent" or "spawn subagents", use OpenCode's `subagent` tool (it runs child sessions in the background). If the `claude` CLI isn't installed, skip the `claude -p`-based description optimization (`run_loop.py` / `run_eval.py`) and optimize descriptions manually.
+
 A skill for creating new skills and iteratively improving them.
 
 At a high level, the process of creating a skill goes like this:
