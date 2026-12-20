@@ -13,6 +13,7 @@
 | [`rust-workspace`](.claude/skills/rust-workspace/SKILL.md) | Изменения в Rust Cargo workspace: минимальный дифф, тесты, `cargo test` и `clippy`. |
 | [`grafana-plugin-build`](.claude/skills/grafana-plugin-build/SKILL.md) | Сборка Grafana-плагина: фронтенд через webpack и бэкенд через `mage`, если он есть. |
 | [`grafana-plugin-validate`](.claude/skills/grafana-plugin-validate/SKILL.md) | Проверка Grafana-плагина официальным `@grafana/plugin-validator` с разбором ошибок и предупреждений. |
+| [`frontend-design`](.claude/skills/frontend-design/SKILL.md) | Официальный скилл Anthropic для фронтенд-дизайна: выразительная визуальная подача, типографика, вёрстка без шаблонных AI-клише. |
 
 ## Структура
 
@@ -73,6 +74,10 @@ ln -s "$(pwd)/.claude/skills/rust-workspace" ~/.claude/skills/rust-workspace
 
 3. Если скиллу нужны справочники или скрипты — положи их рядом (`references/`, `scripts/`) и сошлись на них из `SKILL.md`.
 
+## Сторонние скиллы
+
+- `frontend-design` — из репозитория [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design), лицензия Apache 2.0 (см. `.claude/skills/frontend-design/LICENSE.txt`).
+
 ## Лицензия
 
-MIT
+MIT (кроме сторонних скиллов, у которых своя лицензия).
