@@ -14,6 +14,12 @@
 | [`grafana-plugin-build`](.claude/skills/grafana-plugin-build/SKILL.md) | Сборка Grafana-плагина: фронтенд через webpack и бэкенд через `mage`, если он есть. |
 | [`grafana-plugin-validate`](.claude/skills/grafana-plugin-validate/SKILL.md) | Проверка Grafana-плагина официальным `@grafana/plugin-validator` с разбором ошибок и предупреждений. |
 | [`frontend-design`](.claude/skills/frontend-design/SKILL.md) | Официальный скилл Anthropic для фронтенд-дизайна: выразительная визуальная подача, типографика, вёрстка без шаблонных AI-клише. |
+| [`webapp-testing`](.claude/skills/webapp-testing/SKILL.md) | Тестирование локальных веб-приложений через Playwright: сценарии, скриншоты, консольные логи, отладка UI. |
+| [`claude-api`](.claude/skills/claude-api/SKILL.md) | Справочник по Claude API / Anthropic SDK: модели, цены, streaming, tools, MCP, кэширование, Managed Agents, миграции. |
+| [`mcp-builder`](.claude/skills/mcp-builder/SKILL.md) | Создание MCP-серверов для интеграции LLM с внешними API и сервисами. |
+| [`skill-creator`](.claude/skills/skill-creator/SKILL.md) | Создание, улучшение и бенчмаркинг Agent Skills. |
+| [`vercel-react-best-practices`](.claude/skills/react-best-practices/SKILL.md) | Правила Vercel по производительности React/Next.js: 70 правил по категориям (рендеринг, бандл, данные, кэш). |
+| [`web-design-guidelines`](.claude/skills/web-design-guidelines/SKILL.md) | Ревью UI-кода на соответствие Web Interface Guidelines: доступность, UX, дизайн. |
 
 ## Структура
 
@@ -76,7 +82,8 @@ ln -s "$(pwd)/.claude/skills/rust-workspace" ~/.claude/skills/rust-workspace
 
 ## Сторонние скиллы
 
-- `frontend-design` — из репозитория [anthropics/skills](https://github.com/anthropics/skills/tree/main/skills/frontend-design), лицензия Apache 2.0 (см. `.claude/skills/frontend-design/LICENSE.txt`).
+- `frontend-design`, `webapp-testing`, `claude-api`, `mcp-builder`, `skill-creator` — из репозитория [anthropics/skills](https://github.com/anthropics/skills), лицензия Apache 2.0 (файлы `LICENSE.txt` сохранены в директориях скиллов).
+- `vercel-react-best-practices` (директория `.claude/skills/react-best-practices`), `web-design-guidelines` — из репозитория [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills), лицензия MIT.
 
 ## Лицензия
 
