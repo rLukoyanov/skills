@@ -5,12 +5,21 @@
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
+const { filesWord, countPatch, parsePatch, mergeFiles } = require("./logic");
 
 const MAX_CACHED = 24;
 const MAX_SYNCED_TURNS = 40;
-const MAX_DIFF_LINES = 400;
 
 module.exports = plugin.defineWindow((ctx) => {
+  const options = ctx.options || {};
+  const parsedMaxLines = Number(options.maxLines);
+  const MAX_DIFF_LINES =
+    Number.isFinite(parsedMaxLines) && parsedMaxLines > 0
+      ? Math.min(5000, Math.max(50, Math.floor(parsedMaxLines)))
+      : 400;
+  const AUTO_OPEN =
+    options.autoOpen === "single" || options.autoOpen === "all" ? options.autoOpen : "none";
+
   const Server = ctx.GetService("Server");
   const Timeline = ctx.GetService("Timeline");
   const Sessions = ctx.GetService("Sessions");
@@ -24,6 +33,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function entryKey(sid, mid) {
     return `${sid}:${mid}`;
+  }
+
+  function fileKey(i, file) {
+    return `${i}:${file}`;
   }
 
   function prune() {
@@ -40,43 +53,15 @@ module.exports = plugin.defineWindow((ctx) => {
     return [];
   }
 
-  function parsePatch(patch) {
-    const lines = [];
-    let total = 0;
-    for (const raw of String(patch || "").split("\n")) {
-      if (
-        !raw ||
-        raw.startsWith("diff --git ") ||
-        raw.startsWith("index ") ||
-        raw.startsWith("new file") ||
-        raw.startsWith("deleted file") ||
-        raw.startsWith("similarity ") ||
-        raw.startsWith("rename ") ||
-        raw.startsWith("Index: ") ||
-        raw.startsWith("===") ||
-        raw.startsWith("--- ") ||
-        raw.startsWith("+++ ") ||
-        raw.startsWith("\\ No newline")
-      ) {
-        continue;
-      }
-      total++;
-      if (lines.length >= MAX_DIFF_LINES) continue;
-      const ch = raw[0];
-      const kind = ch === "+" ? "add" : ch === "-" ? "del" : raw.startsWith("@@") ? "hunk" : "ctx";
-      lines.push({ text: raw, kind });
+  function applyAutoOpen(key, files) {
+    if (AUTO_OPEN === "none" || openFiles.has(key)) return;
+    const set = new Set();
+    if (AUTO_OPEN === "all") {
+      files.forEach((f, i) => set.add(fileKey(i, f.file)));
+    } else if (AUTO_OPEN === "single" && files.length === 1) {
+      set.add(fileKey(0, files[0].file));
     }
-    return { lines, truncated: total > MAX_DIFF_LINES };
-  }
-
-  function countPatch(patch) {
-    let additions = 0;
-    let deletions = 0;
-    for (const line of String(patch || "").split("\n")) {
-      if (line.startsWith("+") && !line.startsWith("+++")) additions++;
-      else if (line.startsWith("-") && !line.startsWith("---")) deletions++;
-    }
-    return { additions, deletions };
+    if (set.size > 0) openFiles.set(key, set);
   }
 
   // Fallback for sessions outside a git worktree: collect file patches recorded
@@ -87,39 +72,21 @@ module.exports = plugin.defineWindow((ctx) => {
     const messages = fileList(res.json);
     const idx = messages.findIndex((m) => m && m.id === mid);
     if (idx === -1) return [];
-    const merged = new Map();
+    const collected = [];
     for (let i = 0; i <= idx; i++) {
       const m = messages[i];
       if (!m || m.type !== "assistant" || !Array.isArray(m.content)) continue;
       for (const part of m.content) {
         if (!part || part.type !== "tool" || !part.state) continue;
         const list = part.state.metadata && part.state.metadata.files;
-        if (!Array.isArray(list)) continue;
-        for (const f of list) {
-          if (!f || typeof f.file !== "string" || typeof f.patch !== "string" || f.patch.trim() === "") continue;
-          const prev = merged.get(f.file);
-          if (prev) {
-            merged.set(f.file, {
-              ...f,
-              patch: `${prev.patch}\n${f.patch}`,
-              additions:
-                (typeof prev.additions === "number" ? prev.additions : 0) +
-                (typeof f.additions === "number" ? f.additions : 0),
-              deletions:
-                (typeof prev.deletions === "number" ? prev.deletions : 0) +
-                (typeof f.deletions === "number" ? f.deletions : 0),
-            });
-          } else {
-            merged.set(f.file, f);
-          }
-        }
+        if (Array.isArray(list)) collected.push(...list);
       }
     }
-    return Array.from(merged.values());
+    return mergeFiles(collected);
   }
 
   function normalizeFile(f) {
-    const parsed = parsePatch(f.patch);
+    const parsed = parsePatch(f.patch, MAX_DIFF_LINES);
     const counts = countPatch(f.patch);
     return {
       file: f.file,
@@ -135,6 +102,7 @@ module.exports = plugin.defineWindow((ctx) => {
       entry.status = "offline";
       return;
     }
+    const key = entryKey(sid, mid);
     task.spawn(async () => {
       try {
         let files = [];
@@ -154,6 +122,7 @@ module.exports = plugin.defineWindow((ctx) => {
           return;
         }
         entry.files = files.map(normalizeFile);
+        applyAutoOpen(key, entry.files);
         entry.status = "ready";
       } catch (e) {
         entry.status = "error";
@@ -223,33 +192,45 @@ module.exports = plugin.defineWindow((ctx) => {
     });
   } catch {}
 
-  function filesWord(n) {
-    const m10 = n % 10;
-    const m100 = n % 100;
-    if (m10 === 1 && m100 !== 11) return "файл";
-    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "файла";
-    return "файлов";
-  }
-
-  function diffLineNode(line, fileKey, index) {
-    const key = `${fileKey}:line:${index}`;
+  function diffLineNode(line, keyPrefix, index) {
+    const key = `${keyPrefix}:line:${index}`;
     if (line.kind === "hunk") {
-      return ui.row({ key, w: "full", align: "center", px: 8, py: 2, mt: index > 0 ? 4 : 0 }, [
+      return ui.row({ key, w: "full", align: "center", px: 10, py: 2, mt: index > 0 ? 4 : 0 }, [
         ui.text(line.text, { size: 11, color: "text-faint", mono: true, wrap: true, selectable: true }),
       ]);
     }
     const isAdd = line.kind === "add";
     const isDel = line.kind === "del";
-    const rowProps = { key, w: "full", align: "start", px: 8, py: 1 };
+    const rowProps = { key, w: "full", align: "start", px: 0, py: 1 };
     if (isAdd) rowProps.fill = "status-success-bg";
     else if (isDel) rowProps.fill = "status-danger-bg";
     return ui.row(rowProps, [
+      ui.row({ key: `${key}:old`, w: 34, justify: "end", pr: 6 }, [
+        ui.text(line.oldNo == null ? "" : String(line.oldNo), {
+          size: 10,
+          color: "text-faint",
+          mono: true,
+          tabular: true,
+        }),
+      ]),
+      ui.row({ key: `${key}:new`, w: 34, justify: "end", pr: 6 }, [
+        ui.text(line.newNo == null ? "" : String(line.newNo), {
+          size: 10,
+          color: "text-faint",
+          mono: true,
+          tabular: true,
+        }),
+      ]),
       ui.text(line.text, {
+        key: `${key}:text`,
         size: 12,
         lineHeight: 17,
         mono: true,
         wrap: true,
         selectable: true,
+        grow: 1,
+        shrink: true,
+        minW: 0,
         color: isAdd ? "status-success" : isDel ? "status-danger" : "text-base",
       }),
     ]);
@@ -273,24 +254,32 @@ module.exports = plugin.defineWindow((ctx) => {
       openFiles.set(key, open);
     }
 
+    const allOpen = entry.files.every((f, i) => open.has(fileKey(i, f.file)));
+    const toggleAll = view.Handler(() => {
+      if (allOpen) open.clear();
+      else entry.files.forEach((f, i) => open.add(fileKey(i, f.file)));
+      openFiles.set(key, open);
+      changed.Fire();
+    });
+
     const rows = [];
     for (let i = 0; i < entry.files.length; i++) {
       const f = entry.files[i];
-      const fileKey = `${i}:${f.file}`;
-      const isOpen = open.has(fileKey);
+      const fKey = fileKey(i, f.file);
+      const isOpen = open.has(fKey);
       const toggle = view.Handler((ev) => {
         const next = typeof ev.open === "boolean" ? ev.open : !isOpen;
-        if (next) open.add(fileKey);
-        else open.delete(fileKey);
+        if (next) open.add(fKey);
+        else open.delete(fKey);
         openFiles.set(key, open);
         changed.Fire();
       });
       let children = [];
       if (isOpen) {
-        const lineNodes = f.lines.map((line, index) => diffLineNode(line, fileKey, index));
+        const lineNodes = f.lines.map((line, index) => diffLineNode(line, `${key}:${fKey}`, index));
         if (f.truncated) {
           lineNodes.push(
-            ui.row({ key: `${fileKey}:truncated`, w: "full", px: 8, py: 4 }, [
+            ui.row({ key: `${fKey}:truncated`, w: "full", px: 78, py: 4 }, [
               ui.text(`… показаны первые ${MAX_DIFF_LINES} строк изменения`, {
                 size: 11,
                 color: "text-weak",
@@ -319,7 +308,7 @@ module.exports = plugin.defineWindow((ctx) => {
       rows.push(
         ui.collapsible(
           {
-            key: `${key}:${fileKey}`,
+            key: `${key}:${fKey}`,
             w: "full",
             title: f.file,
             badge: `+${f.additions || 0} −${f.deletions || 0}`,
@@ -357,9 +346,15 @@ module.exports = plugin.defineWindow((ctx) => {
               color: "text-weak",
             }),
           ]),
-          ui.row({ align: "center", gap: 6 }, [
+          ui.row({ align: "center", gap: 8 }, [
             ui.text(`+${added}`, { size: 11, weight: "medium", color: "status-success", mono: true }),
             ui.text(`−${removed}`, { size: 11, weight: "medium", color: "status-danger", mono: true }),
+            ui.button({
+              key: `${key}:toggle-all`,
+              text: allOpen ? "Свернуть все" : "Развернуть все",
+              size: "small",
+              onPress: toggleAll,
+            }),
           ]),
         ]),
         ...rows,
