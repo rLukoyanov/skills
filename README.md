@@ -56,6 +56,26 @@ for f in .opencode/agents/team-*.md; do
 done
 ```
 
+## Плагин: аккордеоны изменений кода
+
+`plugins/code-changes-accordion/` — GUI-плагин для OpenCode Desktop. Под каждым завершённым ответом ассистента показывает стек раскрывающихся аккордеонов: по одному на изменённый файл, с `+added −deleted` и inline-диффом внутри (`ui.diffView`).
+
+- Данные берутся из `GET /api/session/:id/diff?from=<user message id>` — то есть дифф конкретного хода, а не всей сессии.
+- Работает в git-репозиториях (использует turn-снапшоты OpenCode); в папках без git диффов нет.
+- Требует OpenCode Desktop с контрактом GUI-плагинов `1.22`.
+
+Подключение — в `~/.config/opencode/opencode.jsonc`:
+
+```jsonc
+{
+  "plugins": [
+    "/absolute/path/to/skills/plugins/code-changes-accordion"
+  ]
+}
+```
+
+После изменения конфига плагин появится в **Settings › Extensions › Plugins** — его нужно включить и при необходимости нажать **Reload**.
+
 ## Структура
 
 ```text
