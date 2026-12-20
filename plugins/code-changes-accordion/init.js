@@ -28,12 +28,12 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function closeEntry(entry) {
     if (!entry || !entry.docs) return;
-    for (const doc of entry.docs.values()) {
+    for (const doc of entry.docs) {
       try {
         doc.Close();
       } catch {}
     }
-    entry.docs.clear();
+    entry.docs = [];
   }
 
   function prune() {
@@ -54,6 +54,32 @@ module.exports = plugin.defineWindow((ctx) => {
     return [];
   }
 
+  // Fallback for sessions outside a git worktree: collect file patches recorded
+  // in edit/write tool metadata for the assistant steps of this turn.
+  async function toolFiles(sid, mid) {
+    const res = await Server.RequestAsync("GET", `/api/session/${Server.EncodeUri(sid)}/message?limit=50`);
+    if (!res || !res.ok) return [];
+    const messages = fileList(res.json);
+    const idx = messages.findIndex((m) => m && m.id === mid);
+    if (idx === -1) return [];
+    const files = [];
+    for (let i = 0; i <= idx; i++) {
+      const m = messages[i];
+      if (!m || m.type !== "assistant" || !Array.isArray(m.content)) continue;
+      for (const part of m.content) {
+        if (!part || part.type !== "tool" || !part.state) continue;
+        const list = part.state.metadata && part.state.metadata.files;
+        if (!Array.isArray(list)) continue;
+        for (const f of list) {
+          if (f && typeof f.file === "string" && typeof f.patch === "string" && f.patch.trim() !== "") {
+            files.push(f);
+          }
+        }
+      }
+    }
+    return files;
+  }
+
   function startFetch(sid, mid, userId, entry) {
     if (!Server.IsLive()) {
       entry.status = "offline";
@@ -66,19 +92,31 @@ module.exports = plugin.defineWindow((ctx) => {
         if (!res || !res.ok) {
           throw new Error((res && (res.error || res.statusText)) || "request failed");
         }
-        const files = fileList(res.json).filter(
+        let files = fileList(res.json).filter(
           (f) => f && typeof f.file === "string" && typeof f.patch === "string" && f.patch.trim() !== "",
         );
+        if (files.length === 0) {
+          files = await toolFiles(sid, mid);
+        }
         if (files.length === 0) {
           entry.status = "empty";
           changed.Fire();
           return;
         }
-        const docs = new Map();
+        const docs = [];
+        const shown = [];
         for (const f of files) {
-          docs.set(f.file, Diff.FromPatch(f.patch));
+          try {
+            docs.push(Diff.FromPatch(f.patch));
+            shown.push(f);
+          } catch {}
         }
-        entry.files = files;
+        if (docs.length === 0) {
+          entry.status = "empty";
+          changed.Fire();
+          return;
+        }
+        entry.files = shown;
         entry.docs = docs;
         entry.status = "ready";
       } catch (e) {
@@ -92,7 +130,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function ensure(sid, mid, userId) {
     const key = entryKey(sid, mid);
     if (cache.has(key)) return;
-    const entry = { status: "loading", files: [], docs: new Map(), error: null };
+    const entry = { status: "loading", files: [], docs: [], error: null };
     cache.set(key, entry);
     order.push(key);
     prune();
@@ -182,14 +220,16 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     const rows = [];
-    for (const f of entry.files) {
-      const doc = entry.docs.get(f.file);
+    for (let i = 0; i < entry.files.length; i++) {
+      const f = entry.files[i];
+      const doc = entry.docs[i];
       if (!doc) continue;
-      const isOpen = open.has(f.file);
+      const fileKey = `${i}:${f.file}`;
+      const isOpen = open.has(fileKey);
       const toggle = view.Handler((ev) => {
         const next = typeof ev.open === "boolean" ? ev.open : !isOpen;
-        if (next) open.add(f.file);
-        else open.delete(f.file);
+        if (next) open.add(fileKey);
+        else open.delete(fileKey);
         openFiles.set(key, open);
         changed.Fire();
       });
@@ -203,7 +243,7 @@ module.exports = plugin.defineWindow((ctx) => {
       rows.push(
         ui.collapsible(
           {
-            key: `${key}:${f.file}`,
+            key: `${key}:${fileKey}`,
             w: "full",
             title: f.file,
             badge: `+${typeof f.additions === "number" ? f.additions : 0} −${typeof f.deletions === "number" ? f.deletions : 0}`,
